@@ -1,136 +1,207 @@
-:root {
-  --background-color: #0575E6;
-  --background-secondary-color: #021B79;
-  --canvas-color: #f0f0f0;
-  --text-color: rgba(255, 255, 255, 0.87);
-  --sidebar-color: #343457;
-  --button-color: #0575E6; /* Assuming you want to keep this color for buttons */
-  --hover-color: #7db3e3;
+/* ================================
+   THEME TOKENS
+================================== */
+:root{
+  --background-color:#0575E6;
+  --background-secondary-color:#021B79;
+  --canvas-color:#f0f0f0;
+
+  --brand-text:#00679A;      /* primary blue */
+  --brand-stroke:#AED7EA;    /* light outline */
+  --card-bg:#FFFFFF;
+  --start-bg:#DBEBF5;
 }
 
-* {
-  box-sizing: border-box;
+/* ================================
+   BASE / LAYOUT
+================================== */
+*{box-sizing:border-box}
+
+body{
+  margin:0;
+  min-height:100vh;
+  display:flex;
+  place-content:center;
+  place-items:center;
+  background:linear-gradient(to right,var(--background-color),#0575E6,var(--background-secondary-color));
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
 }
 
-body {
-  background-color: var(--background-color);
-  background: linear-gradient(
-    to right,
-    var(--background-color),
-    var(--button-color),
-    var(--background-secondary-color)
-  );
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  margin: 0;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+canvas{
+  display:block;
+  width:100vw;height:100vh;
+  background:var(--canvas-color);
+  touch-action:none;
+  cursor:none;
 }
 
-h1 {
-  font-size: 2.75rem;
-  color: var(--text-color);
-  font-weight: bold;
+/* utilities */
+.row{display:flex;align-items:center}
+.gap-12{gap:12px}
+
+/* ================================
+   BUTTONS
+================================== */
+.btn{
+  cursor:pointer;border:0;
+  padding:.625rem 1.25rem;
+  border-radius:12px;font:inherit;
+}
+.btn:focus{outline:0}
+.btn:active{transform:translateY(1px)}
+
+/* Play (home) */
+.btn--play{
+  width:585px;max-width:100%;height:82px;
+  background:#fff;color:var(--brand-text);
+  border:2px solid var(--brand-stroke);
+  border-radius:12px;padding:16px;
+  font-weight:700;font-size:clamp(20px,4vw,32px);line-height:1;text-align:center;
+  box-shadow:none;
+}
+.btn--play:hover{filter:brightness(.98)}
+.btn--play:focus-visible{
+  outline:3px solid color-mix(in srgb,var(--brand-text) 25%,transparent);
+  outline-offset:3px;
 }
 
-canvas {
-  background-color: var(--canvas-color);
-  display: block;
-  width: 100vw;
-  height: 100vh;
+/* Primary / Ghost */
+.btn--primary,.btn--ghost{
+  background:#fff;color:var(--brand-text);
+  border:2px solid var(--brand-stroke);
+  height:64px;padding:16px 20px;font-weight:700;line-height:1;
+}
+.btn--primary{width:240px;font-size:clamp(18px,2.4vw,24px)}
+.btn--ghost{font-size:clamp(16px,2.2vw,20px)}
+.btn--primary:hover,.btn--ghost:hover{filter:brightness(.98)}
+.btn--primary:focus-visible,.btn--ghost:focus-visible{
+  outline:3px solid color-mix(in srgb,var(--brand-text) 25%,transparent);
+  outline-offset:3px;
 }
 
-
-.btn {
-  cursor: pointer;
-  border: 0;
-  padding: 0.625rem 1.25rem;
-  background-color: var(--button-color);
-  color: var(--text-color);
-  border-radius: 5px;
-  font-family: inherit;
-  font-size: 1rem;
+/* Mode toggle */
+.mode-toggle{display:flex;gap:12px;width:100%;justify-content:center}
+.btn--mode{
+  width:280px;height:64px;
+  background:#fff;color:var(--brand-text);
+  border:2px solid var(--brand-stroke);
+  border-radius:12px;padding:16px;font-weight:700;
+  font-size:clamp(16px,2.2vw,20px);line-height:1;
+  transition:background-color .15s,color .15s,border-color .15s,transform .05s;
+}
+.btn--mode:hover{filter:brightness(.98)}
+.btn--mode:active{transform:translateY(1px)}
+.btn--mode.is-selected{
+  background:var(--brand-text);color:#fff;border-color:var(--brand-text);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--brand-text) 20%,transparent);
+}
+.btn--mode.is-selected:hover{filter:brightness(1.05)}
+.btn--mode.is-selected:focus-visible{
+  outline:3px solid color-mix(in srgb,var(--brand-text) 25%,transparent);
+  outline-offset:3px;
 }
 
-.btn:focus {
-  outline: 0;
+/* ================================
+   START SCREEN
+================================== */
+.start-screen{
+  position:fixed;inset:0;z-index:2000;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  padding:40px 24px;background:var(--start-bg);
+}
+.logo-top{margin-bottom:60px}
+
+/* Shared card (start + rules + gameover) */
+.start-card,.rules-card{
+  width:min(900px,96vw);
+  background:var(--card-bg);
+  border-radius:28px;
+  padding:clamp(24px,3.2vw,44px);
+  box-shadow:0 18px 50px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.06);
+  display:flex;flex-direction:column;align-items:center;gap:24px;
+  font-family:'Inter',system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
 }
 
-.btn:hover {
-  background-color: var(--hover-color);
+/* ================================
+   RULES OVERLAY
+================================== */
+.rules-container{
+  position:fixed;inset:0;z-index:1500;
+  display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(0,0,0,.55);
 }
 
-.btn:active {
-  transform: scale(0.98);
+/* — proportions fix — */
+.rules-card{
+  align-items:stretch;
+  max-height:min(84vh,1000px);    /* taller so 2P fits */
+  overflow:auto;                  /* no more spilling outside */
 }
 
-.rules-container {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.8);
-  color: black;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
+/* Title centered, closer to the top on tall screens */
+.rules-title{
+  margin:0 0 8px 0;text-align:center;
+  color:var(--brand-text);
+  font-weight:900;letter-spacing:.02em;
+  font-size:clamp(28px,5.5vw,64px);
 }
 
-.rules-content {
-  background-color:white;
-  padding: 2rem;
-  border-radius: 8px;
-  text-align: center;
+/* Body */
+.rules-text{color:var(--brand-text);line-height:1.5;text-align:left}
+.rules-text p{margin:0 0 8px}
+
+/* Actions inside the card */
+.rules-actions{
+  display:flex;justify-content:center;gap:24px;margin-top:12px;
+  flex-wrap:wrap;                 /* wrap gracefully if space is tight */
+}
+.rules-actions .btn--primary,
+.rules-actions .btn--ghost{
+  min-width:clamp(220px,30vw,360px);
+  height:82px;
+  font-weight:800;font-size:clamp(20px,3vw,32px);
+  border-width:3px;border-radius:20px;
 }
 
-.rules-content h2 {
-  margin: 0 0 1rem;
+/* ================================
+   GAME OVER OVERLAY
+================================== */
+.overlay-container{
+  position:fixed;inset:0;z-index:1600;display:none;
+  align-items:center;justify-content:center;
+  padding:24px;background:rgba(0,0,0,.55);
+  font-family:'Inter',system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
 }
 
-.rules-content p {
-  margin: 0.5rem 0;
+/* larger airy card */
+.gameover-card{padding:clamp(28px,3.5vw,56px);border-radius:28px}
+
+/* Big title */
+.gameover-card .rules-title{
+  color:var(--brand-text);text-transform:uppercase;letter-spacing:.02em;
+  font-weight:900;font-size:clamp(40px,6vw,72px);
+  text-align:center;margin:8px 0 12px 0;
+}
+.gameover-card .final-score{
+  color:var(--brand-text);font-weight:700;font-size:clamp(20px,3.2vw,28px);
+  text-align:center;margin:6px 0 24px 0;
+}
+.gameover-card .final-score strong{font-weight:900;font-variant-numeric:tabular-nums}
+
+.gameover-card .rules-actions{gap:32px;justify-content:center}
+.gameover-card .btn--primary,
+.gameover-card .btn--ghost{
+  width:min(460px,44%);height:96px;border:4px solid var(--brand-stroke);
+  border-radius:24px;background:#fff;color:var(--brand-text);
+  font-weight:800;font-size:clamp(22px,3vw,28px);box-shadow:none;
 }
 
-.rules-container .btn {
-  margin-top: 1rem;
-}
-@media (max-width: 840px) {
-  body {
-    padding: 1rem; 
-    font-size: 14px;}
-
-  h1 {
-    font-size: 1.75rem;
-  }
-
-  canvas {
-    width: 100%; 
-    max-width: 100%;
-  }
-
-  .btn {
-    padding: 0.5rem 1rem;
-    font-size: 0.875rem; 
-  }
-
-  .rules-container {
-    padding: 1rem;
-  }
-
-  .rules-content {
-    width: 90%; 
-    padding: 1rem; 
-  }
-
-  .rules-content h2 {
-    font-size: 1.5rem; 
-  }
-
-  .rules-content p {
-    font-size: 0.875rem; 
+/* ================================
+   RESPONSIVE
+================================== */
+@media (max-width:840px){
+  .rules-actions{flex-direction:column-reverse}
+  .rules-actions .btn--primary,.rules-actions .btn--ghost{
+    width:100%;min-width:0;height:64px;font-size:clamp(18px,4vw,22px);
   }
 }

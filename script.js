@@ -1,334 +1,599 @@
+// ---------- Canvas & rendering ----------
 const canvas = document.getElementById("canvas");
-const ctx = canvas.getContext("2d");
-const color = getComputedStyle(document.documentElement).getPropertyValue("--button-color");
-const secondaryColor = getComputedStyle(document.documentElement).getPropertyValue("--sidebar-color");
+const ctx = canvas.getContext("2d", { alpha: false });
+
+let DPR = Math.max(1, window.devicePixelRatio || 1);
+// “View” size in CSS pixels that the game logic uses:
+let VIEW_W = 0, VIEW_H = 0;
+
+// One source of truth for all in-canvas accents:
+const GAME_BLUE = "#00679A";
+const HUD_COLOR = GAME_BLUE;
+
+// ---------- Game config ----------
+const BASE_W = 800;     // reference width for proportional scaling
+const MAX_LIVES = 3;
+const SPEED_GROWTH = 1.05; // +5% on each bounce
+const MAX_SPEED = 8;
+
+const brickRowCount = 9;     // columns across (x)
+const brickColumnCount = 5;  // rows down (y)
+
+// Brick strength colors: 1=green, 2=orange, 3=red
+const BRICK_COLORS = { 1: "#2ecc71", 2: "#f39c12", 3: "#e74c3c" };
+
+// ---------- Game state ----------
+let gameMode = 1; // 1 or 2
+let lives = MAX_LIVES;
 let score = 0;
-const brickRowCount = 9;
-const brickColumnCount = 5;
-window.addEventListener("resize", resizeCanvas);
 
-const initialBallSpeed = 4;
-let currentBrickColor = getRandomColor();
+let animId = null;
+let balls = []; // each: {x,y,size,speed,dx,dy}
 
-
-const ball = { x: 0, y: 0, size: 12, speed: 0, dx: 0, dy: 0 };
-const paddle = { x: 0, y: 0, w: 100, h: 14, speed: 10, dx: 0 };
-
+const paddle1 = { x: 0, y: 0, w: 100, h: 14, dx: 0 };
+const paddle2 = { x: 0, y: 0, w: 100, h: 14, dx: 0, enabled: false };
 
 const brickInfo = {
-    w: 70,
-    h: 20,
-    padding: 10,
-    offsetX: 45,
-    offsetY: 60,
-    visible: true,
-    color: getRandomColor(),
+  w: 70, h: 20, padding: 10, offsetX: 45, offsetY: 60, visible: true,
 };
 
+// Build bricks with strengths
 const bricks = [];
-for (let i = 0; i < brickRowCount; i++) {
+(function buildBricks() {
+  for (let i = 0; i < brickRowCount; i++) {
     bricks[i] = [];
     for (let j = 0; j < brickColumnCount; j++) {
-        const x = i * (brickInfo.w + brickInfo.padding) + brickInfo.offsetX;
-        const y = j * (brickInfo.h + brickInfo.padding) + brickInfo.offsetY;
-        bricks[i][j] = { x, y, ...brickInfo };
-    }
-}
+      const x = i * (brickInfo.w + brickInfo.padding) + brickInfo.offsetX;
+      const y = j * (brickInfo.h + brickInfo.padding) + brickInfo.offsetY;
 
-const BASE_W = 800;        
+      // top 2 rows=3 hits, next 2=2 hits, bottom=1 hit
+      let maxHits;
+      if (j <= 1) maxHits = 3;
+      else if (j <= 3) maxHits = 2;
+      else maxHits = 1;
+
+      bricks[i][j] = { x, y, w: brickInfo.w, h: brickInfo.h, visible: true, maxHits, hits: maxHits };
+    }
+  }
+})();
+
+// ---------- Scaling & layout ----------
 let SCALE = 1;
 
 function applyScale() {
-    // scale relative to base design (keeps proportions on any screen)
-    SCALE = Math.min(canvas.width / BASE_W, canvas.height / (BASE_W * 0.75));
+  // Keep proportions relative to a base design
+  SCALE = Math.min(VIEW_W / BASE_W, VIEW_H / (BASE_W * 0.75));
 
-    // paddle
-    paddle.w = Math.round(100 * SCALE);
-    paddle.h = Math.round(14 * SCALE);
-    paddle.speed = 10 * SCALE;
+  // paddles
+  paddle1.w = Math.round(100 * SCALE);
+  paddle1.h = Math.round(14 * SCALE);
+  paddle2.w = paddle1.w;
+  paddle2.h = paddle1.h;
 
-    placePaddle();
+  placePaddles();
 
-    // ball
-    ball.size = Math.round(12 * SCALE);
+  // ball size
+  const newBallSize = Math.round(12 * SCALE);
+  balls.forEach(b => (b.size = newBallSize));
 
-    // bricks – make the grid ~80% of the canvas width and centered
-    const targetWidth = canvas.width * 0.8;
-    const cols = brickRowCount;       // your code uses i for “rows” horizontally
-    const pad = Math.max(10 * SCALE, Math.floor(targetWidth * 0.0125));
-    const w = Math.floor((targetWidth - pad * (cols - 1)) / cols);
-    brickInfo.w = w;
-    brickInfo.h = Math.round(24 * SCALE);
-    brickInfo.padding = pad;
-    brickInfo.offsetX = Math.floor((canvas.width - (cols * w + (cols - 1) * pad)) / 2);
-    brickInfo.offsetY = Math.round(60 * SCALE);
-}
+  // bricks — make grid ~80% of view width and centered
+  const targetWidth = VIEW_W * 0.8;
+  const cols = brickRowCount;
+  const pad = Math.max(10 * SCALE, Math.floor(targetWidth * 0.0125));
+  const w = Math.floor((targetWidth - pad * (cols - 1)) / cols);
 
-function placePaddle() {
-    paddle.y = canvas.height - Math.round(40 * SCALE);
-    // keep inside bounds
-    paddle.x = Math.min(Math.max(paddle.x, 0), canvas.width - paddle.w) ||
-        Math.floor((canvas.width - paddle.w) / 2);
-}
-
-function placeBallAtPaddle() {
-    ball.x = paddle.x + paddle.w / 2;
-    ball.y = paddle.y - ball.size - 2;
+  brickInfo.w = w;
+  brickInfo.h = Math.round(24 * SCALE);
+  brickInfo.padding = pad;
+  brickInfo.offsetX = Math.floor((VIEW_W - (cols * w + (cols - 1) * pad)) / 2);
+  brickInfo.offsetY = Math.round(60 * SCALE);
 }
 
 function layoutBricks() {
-    for (let i = 0; i < brickRowCount; i++) {
-        for (let j = 0; j < brickColumnCount; j++) {
-            const x = i * (brickInfo.w + brickInfo.padding) + brickInfo.offsetX;
-            const y = j * (brickInfo.h + brickInfo.padding) + brickInfo.offsetY;
-            bricks[i][j].x = x;
-            bricks[i][j].y = y;
-            bricks[i][j].w = brickInfo.w;
-            bricks[i][j].h = brickInfo.h;
-        }
+  for (let i = 0; i < brickRowCount; i++) {
+    for (let j = 0; j < brickColumnCount; j++) {
+      const x = i * (brickInfo.w + brickInfo.padding) + brickInfo.offsetX;
+      const y = j * (brickInfo.h + brickInfo.padding) + brickInfo.offsetY;
+      bricks[i][j].x = x;
+      bricks[i][j].y = y;
+      bricks[i][j].w = brickInfo.w;
+      bricks[i][j].h = brickInfo.h;
     }
+  }
 }
 
+function placePaddles() {
+  const marginBottom = Math.round(40 * SCALE);
+  paddle1.y = VIEW_H - marginBottom;
+  paddle2.y = VIEW_H - marginBottom;
 
-function drawBall() {
+  if (gameMode === 1) {
+    // Center P1 across the whole screen for 1P mode
+    if (!Number.isFinite(paddle1.x)) {
+      paddle1.x = (VIEW_W - paddle1.w) / 2;
+    }
+    clampFullWidth(paddle1);
+    // Keep P2 out of the way visually
+    paddle2.x = VIEW_W * 0.75 - paddle2.w / 2;
+  } else {
+    // 2P: center each in their half
+    if (!Number.isFinite(paddle1.x)) paddle1.x = VIEW_W * 0.25 - paddle1.w / 2;
+    if (!Number.isFinite(paddle2.x)) paddle2.x = VIEW_W * 0.75 - paddle2.w / 2;
+    clampToHalf(paddle1, "left");
+    clampToHalf(paddle2, "right");
+  }
+}
+
+function clampToHalf(paddle, side) {
+  const half = VIEW_W / 2;
+  const minX = side === "left" ? 0 : half;
+  const maxX = side === "left" ? half - paddle.w : VIEW_W - paddle.w;
+  paddle.x = Math.min(Math.max(paddle.x, minX), maxX);
+}
+
+function clampFullWidth(paddle) {
+  paddle.x = Math.min(Math.max(paddle.x, 0), VIEW_W - paddle.w);
+}
+
+// ---------- Ball spawning ----------
+function placeBallsAtPaddles() {
+  balls = [];
+  const serveSpeed = 3;
+  const size = Math.round(12 * SCALE);
+  const MAX_SERVE_TILT = Math.PI / 12; // ±15°
+
+  const makeBallAt = (p) => {
+    const angle = (Math.random() * 2 - 1) * MAX_SERVE_TILT;
+    return {
+      x: p.x + p.w / 2,
+      y: p.y - size - 2,
+      size,
+      speed: serveSpeed,
+      dx: Math.sin(angle) * serveSpeed,  // small horizontal
+      dy: -Math.cos(angle) * serveSpeed, // strong upward
+    };
+  };
+
+  balls.push(makeBallAt(paddle1));
+  if (gameMode === 2) balls.push(makeBallAt(paddle2));
+}
+
+// ---------- Drawing ----------
+function drawBalls() {
+  for (const ball of balls) {
     ctx.beginPath();
     ctx.arc(ball.x, ball.y, ball.size, 0, Math.PI * 2);
-    ctx.fillStyle = secondaryColor;
+    ctx.fillStyle = GAME_BLUE;
     ctx.fill();
     ctx.closePath();
+  }
 }
 
-function drawPaddle() {
+function drawPaddles() {
+  // paddle 1
+  ctx.beginPath();
+  ctx.rect(paddle1.x, paddle1.y, paddle1.w, paddle1.h);
+  ctx.fillStyle = GAME_BLUE;
+  ctx.fill();
+  ctx.closePath();
+
+  // paddle 2 (if enabled)
+  if (paddle2.enabled) {
     ctx.beginPath();
-    ctx.rect(paddle.x, paddle.y, paddle.w, paddle.h);
-    ctx.fillStyle = color;
+    ctx.rect(paddle2.x, paddle2.y, paddle2.w, paddle2.h);
+    ctx.fillStyle = GAME_BLUE;
     ctx.fill();
     ctx.closePath();
+  }
 }
 
 function drawScore() {
-    ctx.font = 'bold 20px "Balsamiq Sans"';
-    ctx.fillStyle = color;
-    ctx.fillText(`Score: ${score}`, 45, 30);
+  ctx.font = '700 20px Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  ctx.fillStyle = HUD_COLOR;
+  ctx.fillText(`Score: ${score}`, 45, 30);
 }
 
+function drawLives() {
+  ctx.font = '700 20px Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  ctx.fillStyle = HUD_COLOR;
+  const text = `Lives: ${lives}/${MAX_LIVES}`;
+  const m = ctx.measureText(text);
+  ctx.fillText(text, VIEW_W - m.width - 45, 30);
+}
 
 function drawBricks() {
-    bricks.forEach((column) => {
-        column.forEach((brick) => {
-            ctx.beginPath();
-            ctx.rect(brick.x, brick.y, brick.w, brick.h);
-            ctx.fillStyle = brick.visible ? brick.color : "transparent";
-            ctx.fill();
-            ctx.closePath();
-        });
-    });
+  for (const column of bricks) {
+    for (const brick of column) {
+      if (!brick.visible) continue;
+      ctx.beginPath();
+      ctx.rect(brick.x, brick.y, brick.w, brick.h);
+      ctx.fillStyle = BRICK_COLORS[brick.hits];
+      ctx.fill();
+      ctx.closePath();
+    }
+  }
 }
-
 
 function draw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawBall();
-    drawPaddle();
-    drawScore();
-    drawBricks();
+  ctx.fillStyle = "#DBEBF5";
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  drawBalls();
+  drawPaddles();
+  drawScore();
+  drawLives();
+  drawBricks();
 }
 
-function movePaddle() {
-    paddle.x += paddle.dx;
-    if (paddle.x + paddle.w > canvas.width) paddle.x = canvas.width - paddle.w;
-    if (paddle.x < 0) paddle.x = 0;
+// ---------- Physics helpers ----------
+function renormalize(ball) {
+  const len = Math.hypot(ball.dx, ball.dy) || 1;
+  ball.dx = (ball.dx / len) * ball.speed;
+  ball.dy = (ball.dy / len) * ball.speed;
 }
 
-function moveBall() {
-  // Save previous position (used for collision resolution)
-  const prevX = ball.x;
-  const prevY = ball.y;
+function bumpSpeed(ball) {
+  ball.speed = Math.min(ball.speed * SPEED_GROWTH, MAX_SPEED);
+  renormalize(ball);
+}
 
-  // Move ball
-  ball.x += ball.dx;
-  ball.y += ball.dy;
-
-  // Wall collisions (left/right)
-  if (ball.x + ball.size > canvas.width || ball.x - ball.size < 0) {
-    ball.dx *= -1;
+// ---------- Movement & collisions ----------
+function movePaddles() {
+  if (gameMode === 1) {
+    clampFullWidth(paddle1);
+  } else {
+    clampToHalf(paddle1, "left");
+    if (paddle2.enabled) clampToHalf(paddle2, "right");
   }
+}
 
-  // Ceiling collision (top)
-  if (ball.y - ball.size < 0) {
-    ball.dy *= -1;
-  }
+function moveBalls() {
+  // iterate in reverse so splice() is safe
+  for (let idx = balls.length - 1; idx >= 0; idx--) {
+    const ball = balls[idx];
+    const prevX = ball.x;
+    const prevY = ball.y;
 
-  // Paddle collision
-  if (
-    ball.x + ball.size > paddle.x &&
-    ball.x - ball.size < paddle.x + paddle.w &&
-    ball.y + ball.size > paddle.y &&
-    ball.y - ball.size < paddle.y + paddle.h
-  ) {
-    // Reflect upward
-    ball.dy = -Math.abs(ball.speed);
+    ball.x += ball.dx;
+    ball.y += ball.dy;
 
-    // Add horizontal control: -1 (left edge) to +1 (right edge)
-    const hitPos = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
-    ball.dx = hitPos * ball.speed;
-  }
+    // walls
+    if (ball.x + ball.size > VIEW_W || ball.x - ball.size < 0) {
+      ball.dx *= -1;
+      bumpSpeed(ball);
+    }
+    if (ball.y - ball.size < 0) {
+      ball.dy *= -1;
+      bumpSpeed(ball);
+    }
 
-  // Brick collisions – stop at first collision this frame
-  let collided = false;
-  for (let i = 0; i < brickRowCount && !collided; i++) {
-    for (let j = 0; j < brickColumnCount && !collided; j++) {
-      const brick = bricks[i][j];
-      if (!brick.visible) continue;
+    // common paddle bounce
+    function paddleBounce(p) {
+      // hitPos: -1 at left edge, +1 at right edge
+      const hitPos = (ball.x - (p.x + p.w / 2)) / (p.w / 2);
+      const MAX_BOUNCE_TILT = Math.PI / 3; // ±60°
+      const angle = Math.max(-1, Math.min(1, hitPos)) * MAX_BOUNCE_TILT;
 
-      const hit =
-        ball.x + ball.size > brick.x &&
-        ball.x - ball.size < brick.x + brick.w &&
-        ball.y + ball.size > brick.y &&
-        ball.y - ball.size < brick.y + brick.h;
+      renormalize(ball);
+      ball.dx = Math.sin(angle) * ball.speed;
+      ball.dy = -Math.cos(angle) * ball.speed;
+      bumpSpeed(ball);
+    }
 
-      if (hit) {
-        // Rewind to previous position so we’re not inside the brick
-        ball.x = prevX;
-        ball.y = prevY;
+    // paddle 1
+    const hitP1 =
+      ball.x + ball.size > paddle1.x &&
+      ball.x - ball.size < paddle1.x + paddle1.w &&
+      ball.y + ball.size > paddle1.y &&
+      ball.y - ball.size < paddle1.y + paddle1.h;
+    if (hitP1) paddleBounce(paddle1);
 
-        // Decide bounce axis using where we came from
-        const cameFromLeft   = prevX + ball.size <= brick.x;
-        const cameFromRight  = prevX - ball.size >= brick.x + brick.w;
-        const cameFromTop    = prevY + ball.size <= brick.y;
-        const cameFromBottom = prevY - ball.size >= brick.y + brick.h;
+    // paddle 2
+    if (paddle2.enabled) {
+      const hitP2 =
+        ball.x + ball.size > paddle2.x &&
+        ball.x - ball.size < paddle2.x + paddle2.w &&
+        ball.y + ball.size > paddle2.y &&
+        ball.y - ball.size < paddle2.y + paddle2.h;
+      if (hitP2) paddleBounce(paddle2);
+    }
 
-        if (cameFromLeft || cameFromRight) {
-          ball.dx *= -1;
-        } else if (cameFromTop || cameFromBottom) {
-          ball.dy *= -1;
-        } else {
-          // Fallback: choose axis with smaller overlap
-          const overlapX = Math.min(
-            (prevX + ball.size) - brick.x,
-            (brick.x + brick.w) - (prevX - ball.size)
-          );
-          const overlapY = Math.min(
-            (prevY + ball.size) - brick.y,
-            (brick.y + brick.h) - (prevY - ball.size)
-          );
-          if (overlapX < overlapY) ball.dx *= -1;
-          else ball.dy *= -1;
+    // bricks — stop after the first brick this frame
+    let collided = false;
+    for (let i = 0; i < brickRowCount && !collided; i++) {
+      for (let j = 0; j < brickColumnCount && !collided; j++) {
+        const brick = bricks[i][j];
+        if (!brick.visible || brick.hits <= 0) continue;
+
+        const hit =
+          ball.x + ball.size > brick.x &&
+          ball.x - ball.size < brick.x + brick.w &&
+          ball.y + ball.size > brick.y &&
+          ball.y - ball.size < brick.y + brick.h;
+
+        if (hit) {
+          // rewind to previous position (avoid tunneling deeper)
+          ball.x = prevX;
+          ball.y = prevY;
+
+          // decide bounce axis from where we came
+          const cameFromLeft = prevX + ball.size <= brick.x;
+          const cameFromRight = prevX - ball.size >= brick.x + brick.w;
+          const cameFromTop = prevY + ball.size <= brick.y;
+          const cameFromBottom = prevY - ball.size >= brick.y + brick.h;
+
+          if (cameFromLeft || cameFromRight) ball.dx *= -1;
+          else if (cameFromTop || cameFromBottom) ball.dy *= -1;
+          else {
+            // fallback using overlap
+            const overlapX = Math.min(
+              (prevX + ball.size) - brick.x,
+              (brick.x + brick.w) - (prevX - ball.size)
+            );
+            const overlapY = Math.min(
+              (prevY + ball.size) - brick.y,
+              (brick.y + brick.h) - (prevY - ball.size)
+            );
+            if (overlapX < overlapY) ball.dx *= -1;
+            else ball.dy *= -1;
+          }
+
+          bumpSpeed(ball);
+
+          // damage & scoring
+          brick.hits -= 1;
+          if (brick.hits <= 0) {
+            brick.visible = false;
+            if (brick.maxHits === 1) score += 100;
+            else if (brick.maxHits === 2) score += 200;
+            else if (brick.maxHits === 3) score += 300;
+            checkLevelClear();
+          }
+
+          collided = true;
         }
-
-        brick.visible = false;
-        increaseScore();
-
-        collided = true; // stop after the first brick hit
       }
     }
-  }
 
-  // Bottom of screen (lose condition)
-  if (ball.y + ball.size > canvas.height) {
-    resetGame();
-  }
-}
-
-
-function increaseScore() {
-    score++;
-    const totalBricks = brickRowCount * brickColumnCount;
-    if (score % totalBricks === 0) {
-        showAllBricks();
+    // out of bounds (bottom)
+    if (ball.y + ball.size > VIEW_H) {
+      balls.splice(idx, 1);
+      if (balls.length === 0) loseLife();
     }
+  }
 }
 
+// ---------- Score / Lives / Resets ----------
+function checkLevelClear() {
+  const totalBricks = brickRowCount * brickColumnCount;
+  const destroyed = bricks.flat().filter((b) => b.hits <= 0).length;
+  if (destroyed === totalBricks) {
+    showAllBricks();
+  }
+}
+
+function resetBall() {
+  placePaddles();
+  if (gameMode === 1) {
+    paddle1.x = (VIEW_W - paddle1.w) / 2;
+    clampFullWidth(paddle1);
+  } else {
+    clampToHalf(paddle1, "left");
+    clampToHalf(paddle2, "right");
+  }
+  placeBallsAtPaddles(); // 1 ball for 1P, 2 balls for 2P
+}
+
+function pauseGame() {
+  if (animId !== null) {
+    cancelAnimationFrame(animId);
+    animId = null;
+  }
+}
+
+function showGameOverOverlay() {
+  const scoreEl = document.getElementById("final-score");
+  if (scoreEl) scoreEl.textContent = String(score);
+
+  const over = document.getElementById("gameover-overlay");
+  over.style.display = "flex";
+  pauseGame();
+}
+
+function loseLife() {
+  lives--;
+  if (lives > 0) {
+    resetBall(); // keep score + bricks
+  } else {
+    showGameOverOverlay();
+  }
+}
+
+function fullReset() {
+  lives = MAX_LIVES;
+  score = 0;
+  resetBricks();
+  resetBall();
+}
 
 function showAllBricks() {
-    bricks.forEach((column) => {
-        column.forEach((brick) => (brick.visible = true));
-    });
-}
-
-function showGameOver() {
-    resetGame();
-    update();
-}
-function keyDown(e) {
-    if (e.key === "Right" || e.key === "ArrowRight") paddle.dx = paddle.speed;
-    else if (e.key === "Left" || e.key === "ArrowLeft") paddle.dx = -paddle.speed;
-}
-
-function keyUp(e) {
-    if (
-        e.key === "Right" ||
-        e.key === "ArrowRight" ||
-        e.key === "Left" ||
-        e.key === "ArrowLeft"
-    ) {
-        paddle.dx = 0;
+  for (const column of bricks) {
+    for (const brick of column) {
+      brick.hits = brick.maxHits;
+      brick.visible = true;
     }
+  }
 }
 
+function resetBricks() {
+  for (const column of bricks) {
+    for (const brick of column) {
+      brick.hits = brick.maxHits;
+      brick.visible = true;
+    }
+  }
+}
+
+// ---------- Main loop ----------
 function update() {
-    movePaddle();
-    moveBall();
-    draw();
-    requestAnimationFrame(update);
+  movePaddles();
+  moveBalls();
+  draw();
+  animId = requestAnimationFrame(update);
 }
 
-document.addEventListener("keydown", keyDown);
-document.addEventListener("keyup", keyUp);
-
+// ---------- Start / Rules flow ----------
 function startGame() {
   document.getElementById("rules-container").style.display = "none";
+  const over = document.getElementById("gameover-overlay");
+  if (over) over.style.display = "none";
+
+  // make sure we don't run two loops
+  pauseGame();
+
   resizeCanvas();
   applyScale();
   layoutBricks();
-  resetGame();
+  fullReset();
   update();
 }
 
-function resetGame() {
-  score = 0;
-  resetBricks();
+// ---------- Pointer controls (mouse + multi-touch) ----------
+const activePointers = new Map(); // pointerId -> 'left' | 'right'
 
-  placePaddle();
-  placeBallAtPaddle();
+function setPaddleFromClientXForSide(clientX, side) {
+  const rect = canvas.getBoundingClientRect();
+  const x = clientX - rect.left;
 
-  // Start slower so it’s easier at first
-  ball.speed = 3; // lower than 4
-  const dir = Math.random() < 0.5 ? -1 : 1;
-  ball.dx = dir * ball.speed * 0.8;  // slight angle
-  ball.dy = -ball.speed;
+  // Map to CSS-pixel game space (robust if CSS size ever differs)
+  const canvasX = x * (VIEW_W / rect.width);
+
+  if (gameMode === 1) {
+    paddle1.x = canvasX - paddle1.w / 2;
+    clampFullWidth(paddle1);
+    return;
+  }
+
+  if (side === "left") {
+    paddle1.x = canvasX - paddle1.w / 2;
+    clampToHalf(paddle1, "left");
+  } else {
+    paddle2.x = canvasX - paddle2.w / 2;
+    clampToHalf(paddle2, "right");
+  }
 }
 
-
-
-function resetBricks() {
-    bricks.forEach((column) => {
-        column.forEach((brick) => (brick.visible = true));
-    });
+function sideFromClientX(clientX) {
+  const rect = canvas.getBoundingClientRect();
+  return clientX < rect.left + rect.width / 2 ? "left" : "right";
 }
 
-function getRandomColor() {
-    const letters = '0123456789ABCDEF';
-    let color = '#';
-    for (let i = 0; i < 6; i++) {
-        color += letters[Math.floor(Math.random() * 16)];
-    }
-    return color;
+canvas.addEventListener("pointerdown", (e) => {
+  const side = gameMode === 2 ? sideFromClientX(e.clientX) : "left";
+  if (side === "right" && !paddle2.enabled) return; // ignore right side in 1P
+  activePointers.set(e.pointerId, side);
+  setPaddleFromClientXForSide(e.clientX, side);
+  try { canvas.setPointerCapture?.(e.pointerId); } catch { }
+});
+canvas.addEventListener("pointermove", (e) => {
+  const side = activePointers.get(e.pointerId);
+  if (!side) return;
+  setPaddleFromClientXForSide(e.clientX, side);
+});
+function endPointer(e) {
+  activePointers.delete(e.pointerId);
+  try { canvas.releasePointerCapture?.(e.pointerId); } catch { }
 }
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
 
-document.getElementById("start-btn").addEventListener("click", startGame);
-
+// ---------- Resize / DPR handling ----------
 function resizeCanvas() {
-  canvas.width  = window.innerWidth;
-  canvas.height = window.innerHeight;
+  // CSS pixel size (what you see on screen)
+  const cssW = window.innerWidth;
+  const cssH = window.innerHeight;
+  VIEW_W = cssW;
+  VIEW_H = cssH;
 
-  // Recompute sizes & positions whenever the window changes
+  // device pixel ratio
+  DPR = Math.max(1, window.devicePixelRatio || 1);
+
+  // Set the *CSS* size
+  canvas.style.width = cssW + "px";
+  canvas.style.height = cssH + "px";
+
+  // Backing store size (device pixels)
+  canvas.width = Math.round(cssW * DPR);
+  canvas.height = Math.round(cssH * DPR);
+
+  // Make 1 unit in the API == 1 CSS pixel
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
   applyScale();
   layoutBricks();
 
-  // If the ball isn’t moving yet (pre-start), keep it docked to the paddle
-  if (!ball.dx && !ball.dy) {
-    placePaddle();
-    placeBallAtPaddle();
-  }
+  // If no balls yet (pre-start), just keep paddles placed
+  if (balls.length === 0) placePaddles();
 }
+
+window.addEventListener("resize", resizeCanvas);
+
+// ---------- UI wiring ----------
+document.getElementById("play-btn").addEventListener("click", () => {
+  // Read mode selection from the start screen
+  const modeButtons = document.querySelectorAll(".btn--mode");
+  let pendingMode = 1;
+  modeButtons.forEach((btn) => {
+    if (btn.classList.contains("is-selected")) pendingMode = Number(btn.dataset.mode);
+  });
+
+  gameMode = pendingMode;
+  paddle2.enabled = gameMode === 2;
+  placePaddles(); // center paddles in halves before showing rules
+
+  // Hide any leftover Game Over overlay before showing rules
+  const over = document.getElementById("gameover-overlay");
+  if (over) over.style.display = "none";
+
+  // Update rules text according to mode
+  document.getElementById("rules-1p").style.display = gameMode === 1 ? "block" : "none";
+  document.getElementById("rules-2p").style.display = gameMode === 2 ? "block" : "none";
+
+  // Hide start, show rules
+  document.getElementById("start-screen").style.display = "none";
+  document.getElementById("rules-container").style.display = "flex";
+});
+
+// Mode toggle on the start screen
+document.querySelectorAll(".btn--mode").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".btn--mode").forEach((b) => b.classList.remove("is-selected"));
+    btn.classList.add("is-selected");
+  });
+});
+
+// Rules "Back"
+document.getElementById("rules-back")?.addEventListener("click", () => {
+  const rulesEl = document.getElementById("rules-container");
+  const startScreenEl = document.getElementById("start-screen");
+  rulesEl.style.display = "none";
+  if (startScreenEl) startScreenEl.style.display = "flex";
+});
+
+// Game Over overlay buttons
+document.getElementById("play-again-btn").addEventListener("click", () => {
+  document.getElementById("gameover-overlay").style.display = "none";
+  fullReset();
+  pauseGame();
+  update();
+});
+document.getElementById("go-home-btn").addEventListener("click", () => {
+  document.getElementById("gameover-overlay").style.display = "none";
+  const start = document.getElementById("start-screen");
+  if (start) start.style.display = "flex";
+});
+
+// ---------- Initial setup ----------
+resizeCanvas();
+applyScale();
+layoutBricks();
+// (wait for user to press Play -> Rules -> Start -> startGame())
