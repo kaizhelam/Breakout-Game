@@ -37,7 +37,7 @@ const brickInfo = {
   w: 70, h: 20, padding: 10, offsetX: 45, offsetY: 60, visible: true,
 };
 
-// ---------- Brick grid (no pattern yet; levels will paint visibility/strength) ----------
+// ---------- Brick grid (levels will paint visibility/strength) ----------
 const bricks = Array.from({ length: brickRowCount }, () =>
   Array.from({ length: brickColumnCount }, () => ({
     x: 0, y: 0, w: brickInfo.w, h: brickInfo.h,
@@ -96,13 +96,10 @@ function placePaddles() {
   paddle2.y = VIEW_H - marginBottom;
 
   if (gameMode === 1) {
-    // Center P1 across the whole screen for 1P mode
     if (!Number.isFinite(paddle1.x)) paddle1.x = (VIEW_W - paddle1.w) / 2;
     clampFullWidth(paddle1);
-    // Keep P2 out of the way visually
     paddle2.x = VIEW_W * 0.75 - paddle2.w / 2;
   } else {
-    // 2P: center each in their half
     if (!Number.isFinite(paddle1.x)) paddle1.x = VIEW_W * 0.25 - paddle1.w / 2;
     if (!Number.isFinite(paddle2.x)) paddle2.x = VIEW_W * 0.75 - paddle2.w / 2;
     clampToHalf(paddle1, "left");
@@ -135,8 +132,8 @@ function placeBallsAtPaddles() {
       y: p.y - size - 2,
       size,
       speed: serveSpeed,
-      dx: Math.sin(angle) * serveSpeed,  // small horizontal
-      dy: -Math.cos(angle) * serveSpeed, // strong upward
+      dx: Math.sin(angle) * serveSpeed,
+      dy: -Math.cos(angle) * serveSpeed,
     };
   };
 
@@ -156,14 +153,12 @@ function drawBalls() {
 }
 
 function drawPaddles() {
-  // paddle 1
   ctx.beginPath();
   ctx.rect(paddle1.x, paddle1.y, paddle1.w, paddle1.h);
   ctx.fillStyle = GAME_BLUE;
   ctx.fill();
   ctx.closePath();
 
-  // paddle 2 (if enabled)
   if (paddle2.enabled) {
     ctx.beginPath();
     ctx.rect(paddle2.x, paddle2.y, paddle2.w, paddle2.h);
@@ -233,7 +228,6 @@ function movePaddles() {
 }
 
 function moveBalls() {
-  // iterate in reverse so splice() is safe
   for (let idx = balls.length - 1; idx >= 0; idx--) {
     const ball = balls[idx];
     const prevX = ball.x;
@@ -254,7 +248,6 @@ function moveBalls() {
 
     // common paddle bounce
     function paddleBounce(p) {
-      // hitPos: -1 at left edge, +1 at right edge
       const hitPos = (ball.x - (p.x + p.w / 2)) / (p.w / 2);
       const MAX_BOUNCE_TILT = Math.PI / 3; // ±60°
       const angle = Math.max(-1, Math.min(1, hitPos)) * MAX_BOUNCE_TILT;
@@ -301,7 +294,7 @@ function moveBalls() {
           ball.x = prevX;
           ball.y = prevY;
 
-          // decide bounce axis from where we came
+          // decide bounce axis
           const cameFromLeft   = prevX + ball.size <= brick.x;
           const cameFromRight  = prevX - ball.size >= brick.x + brick.w;
           const cameFromTop    = prevY + ball.size <= brick.y;
@@ -310,7 +303,6 @@ function moveBalls() {
           if (cameFromLeft || cameFromRight)      ball.dx *= -1;
           else if (cameFromTop || cameFromBottom) ball.dy *= -1;
           else {
-            // fallback using overlap
             const overlapX = Math.min(
               (prevX + ball.size) - brick.x,
               (brick.x + brick.w) - (prevX - ball.size)
@@ -364,25 +356,43 @@ function setBrick(i, j, strength = 1) {
   b.hits = b.maxHits;
 }
 
-// Patterns designed for a 9x5-ish grid
-const LEVELS = [
-  // 0) Bands: top strong, middle medium, bottom weak
-  ({cols, rows}) => {
-    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-      const s = (j < 2) ? 3 : (j < 4 ? 2 : 1);
-      setBrick(i, j, s);
+// helper to paint a [rows][cols] mask into current grid
+function paintMask(mask) {
+  const rows = brickColumnCount, cols = brickRowCount;
+  const mr = mask.length, mc = mask[0].length;
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      // scale mask to grid if needed
+      const mi = Math.min(mc - 1, Math.floor(i * mc / cols));
+      const mj = Math.min(mr - 1, Math.floor(j * mr / rows));
+      const code = mask[mj][mi] || 0;
+      if (code > 0) setBrick(i, j, code);
     }
+  }
+}
+
+// Tougher set (replacing the two easy ones) + variety
+const LEVELS = [
+  // 0) Serpent diagonal (harder; all three strengths)
+  ({cols, rows}) => {
+    paintMask([
+      [0,1,2,3,3,3,2,1,0],
+      [1,2,3,2,1,2,3,2,1],
+      [2,3,3,2,3,2,3,3,2],
+      [1,2,3,2,1,2,3,2,1],
+      [0,1,2,3,3,3,2,1,0],
+    ]);
   },
 
-  // 1) Hollow rectangle ring
+  // 1) Fortress (harder; dense center, ringed edges)
   ({cols, rows}) => {
-    const pad = 1;
-    for (let i = pad; i < cols - pad; i++) {
-      setBrick(i, pad, 2); setBrick(i, rows - 1 - pad, 2);
-    }
-    for (let j = pad; j < rows - pad; j++) {
-      setBrick(pad, j, 2); setBrick(cols - 1 - pad, j, 2);
-    }
+    paintMask([
+      [2,2,2,2,3,2,2,2,2],
+      [2,1,1,3,1,3,1,1,2],
+      [2,1,3,1,1,1,3,1,2],
+      [2,1,1,3,1,3,1,1,2],
+      [2,2,2,2,3,2,2,2,2],
+    ]);
   },
 
   // 2) Diamond (Manhattan distance)
@@ -395,54 +405,49 @@ const LEVELS = [
     }
   },
 
-  // 3) “Windows” — two panels left/right
+  // 3) Zigzag stripes
   ({cols, rows}) => {
-    const gap = Math.max(1, Math.floor(cols * 0.08));
-    const mid = Math.floor(cols / 2);
-    for (let i = 0; i < cols; i++) if (i < mid - gap || i > mid + gap) {
-      for (let j = 0; j < rows; j++) setBrick(i, j, (j % 3) + 1);
-    }
-  },
-
-  // 4) Cross with thin border
-  ({cols, rows}) => {
-    const cx = Math.floor(cols / 2), cy = Math.floor(rows / 2);
-    for (let i = 0; i < cols; i++) setBrick(i, cy, 3);
-    for (let j = 0; j < rows; j++) setBrick(cx, j, 3);
-    for (let i = 0; i < cols; i++) { setBrick(i, 0, 1); setBrick(i, rows - 1, 1); }
-    for (let j = 0; j < rows; j++) { setBrick(0, j, 1); setBrick(cols - 1, j, 1); }
-  },
-
-  // 5) Pyramid
-  ({cols, rows}) => {
-    const center = Math.floor(cols / 2);
     for (let j = 0; j < rows; j++) {
-      const half = Math.floor((cols - j * 2) / 2);
-      for (let i = center - half; i <= center + half; i++) {
-        setBrick(i, rows - 1 - j, j < 1 ? 1 : j < 3 ? 2 : 3);
+      for (let i = 0; i < cols; i++) {
+        const s = ((i + j) % 3) + 1;
+        if ((i + j) % 2 === 0) setBrick(i, j, s);
       }
     }
   },
 
-  // 6) Checkerboard
+  // 4) Bullseye
+  ({cols, rows}) => {
+    const cx = (cols-1)/2, cy = (rows-1)/2;
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      const r = Math.max(Math.abs(i-cx), Math.abs(j-cy));
+      if (r <= 4) setBrick(i, j, [3,2,1][r % 3]);
+    }
+  },
+
+  // 5) Checkerboard
   ({cols, rows}) => {
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-      if ((i + j) % 2 === 0) setBrick(i, j, (j % 3) + 1);
+      if ((i + j) % 2 === 0) setBrick(i, j, ((i*3 + j) % 3) + 1);
     }
   },
 
-  // 7) Vertical lanes with gaps
+  // 6) Gates / lanes
   ({cols, rows}) => {
-    for (let i = 0; i < cols; i++) if (i % 2 === 0) {
-      for (let j = 0; j < rows; j++) if (j % 3 !== 1) setBrick(i, j, 2);
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const edge = (i === 0 || i === cols-1 || j === 0 || j === rows-1);
+        if (edge && (i+j) % 2 === 0) setBrick(i, j, 2);
+      }
     }
+    const mid = Math.floor(cols/2);
+    for (let j = 0; j < rows; j++) if (j % 2 === 0) setBrick(mid, j, 3);
   },
 
-  // 8) Concentric rectangles
+  // 7) Concentric rectangles
   ({cols, rows}) => {
     const rings = Math.min(Math.floor(cols/2), Math.floor(rows/2));
-    for (let r = 0; r < rings; r += 2) {
-      const s = 3 - (r % 3); // 3,2,1 repeating
+    for (let r = 0; r < rings; r += 1) {
+      const s = (r % 3) + 1; // 1,2,3 repeating
       for (let i = r; i < cols - r; i++) {
         setBrick(i, r, s); setBrick(i, rows - 1 - r, s);
       }
@@ -452,12 +457,39 @@ const LEVELS = [
     }
   },
 
-  // 9) Sine wave band
+// 8) Twin diamonds (left & right) with a light bridge
+({cols, rows}) => {
+  const cy = Math.floor(rows / 2);
+  const cxL = Math.floor(cols * 0.25);
+  const cxR = Math.floor(cols * 0.75);
+  const Rmax = Math.min(Math.floor(cols * 0.25), Math.floor(rows / 2));
+
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const dL = Math.abs(i - cxL) + Math.abs(j - cy);
+      const dR = Math.abs(i - cxR) + Math.abs(j - cy);
+      const d = Math.min(dL, dR);                 // inside either diamond
+      if (d <= Rmax) {
+        const t = d / Rmax;
+        const s = t < 0.34 ? 3 : (t < 0.67 ? 2 : 1); // inner=red, mid=orange, outer=green
+        setBrick(i, j, s);
+      }
+    }
+  }
+
+  // optional slim bridge between the diamonds
+  for (let i = Math.floor(cols * 0.45); i <= Math.ceil(cols * 0.55); i++) {
+    setBrick(i, cy, 2);
+  }
+},
+
+
+  // 9) Staggered towers (harder columns)
   ({cols, rows}) => {
-    const amp = Math.max(1, Math.floor(rows * 0.35));
-    for (let i = 0; i < cols; i++) {
-      const y = Math.round(rows/2 + Math.sin(i / 1.6) * amp * 0.5);
-      for (let dj = -1; dj <= 1; dj++) setBrick(i, y + dj, 2 - Math.abs(dj) + 1);
+    for (let i = 0; i < cols; i += 2) {
+      for (let j = 0; j < rows; j++) {
+        if ((j + i) % 3 !== 1) setBrick(i, j, ((i + j) % 3) + 1);
+      }
     }
   },
 ];
@@ -498,7 +530,7 @@ function checkLevelClear() {
     }
   }
   if (remaining === 0) {
-    nextRandomLevel(); // keep score/lives
+    nextRandomLevel();
     resetBall();
   }
 }
@@ -513,7 +545,7 @@ function resetBall() {
     clampToHalf(paddle1, "left");
     clampToHalf(paddle2, "right");
   }
-  placeBallsAtPaddles(); // 1 ball for 1P, 2 balls for 2P
+  placeBallsAtPaddles();
 }
 
 function pauseGame() {
@@ -535,7 +567,7 @@ function showGameOverOverlay() {
 function loseLife() {
   lives--;
   if (lives > 0) {
-    resetBall(); // keep score + current bricks
+    resetBall();
   } else {
     showGameOverOverlay();
   }
@@ -544,7 +576,7 @@ function loseLife() {
 function fullReset() {
   lives = MAX_LIVES;
   score = 0;
-  nextRandomLevel({ resetBag: true }); // start with a fresh random level
+  nextRandomLevel({ resetBag: true }); // fresh random level
   resetBall();
 }
 
@@ -578,8 +610,6 @@ const activePointers = new Map(); // pointerId -> 'left' | 'right'
 function setPaddleFromClientXForSide(clientX, side) {
   const rect = canvas.getBoundingClientRect();
   const x = clientX - rect.left;
-
-  // Map to CSS-pixel game space (robust if CSS size ever differs)
   const canvasX = x * (VIEW_W / rect.width);
 
   if (gameMode === 1) {
@@ -604,10 +634,10 @@ function sideFromClientX(clientX) {
 
 canvas.addEventListener("pointerdown", (e) => {
   const side = gameMode === 2 ? sideFromClientX(e.clientX) : "left";
-  if (side === "right" && !paddle2.enabled) return; // ignore right side in 1P
+  if (side === "right" && !paddle2.enabled) return;
   activePointers.set(e.pointerId, side);
   setPaddleFromClientXForSide(e.clientX, side);
-  try { canvas.setPointerCapture?.(e.pointerId); } catch { }
+  try { canvas.setPointerCapture?.(e.pointerId); } catch {}
 });
 canvas.addEventListener("pointermove", (e) => {
   const side = activePointers.get(e.pointerId);
@@ -616,28 +646,24 @@ canvas.addEventListener("pointermove", (e) => {
 });
 function endPointer(e) {
   activePointers.delete(e.pointerId);
-  try { canvas.releasePointerCapture?.(e.pointerId); } catch { }
+  try { canvas.releasePointerCapture?.(e.pointerId); } catch {}
 }
 canvas.addEventListener("pointerup", endPointer);
 canvas.addEventListener("pointercancel", endPointer);
 
 // ---------- Resize / DPR handling ----------
 function resizeCanvas() {
-  // CSS pixel size (what you see on screen)
   const cssW = window.innerWidth;
   const cssH = window.innerHeight;
   VIEW_W = cssW;
   VIEW_H = cssH;
 
-  // device pixel ratio
   DPR = Math.max(1, window.devicePixelRatio || 1);
 
-  // Set the *CSS* size
   canvas.style.width = cssW + "px";
   canvas.style.height = cssH + "px";
 
-  // Backing store size (device pixels)
-  canvas.width = Math.round(cssW * DPR);
+  canvas.width  = Math.round(cssW * DPR);
   canvas.height = Math.round(cssH * DPR);
 
   // Make 1 unit in the API == 1 CSS pixel
@@ -646,7 +672,6 @@ function resizeCanvas() {
   applyScale();
   layoutBricks();
 
-  // If no balls yet (pre-start), just keep paddles placed
   if (balls.length === 0) placePaddles();
 }
 
@@ -654,7 +679,6 @@ window.addEventListener("resize", resizeCanvas);
 
 // ---------- UI wiring ----------
 document.getElementById("play-btn").addEventListener("click", () => {
-  // Read mode selection from the start screen
   const modeButtons = document.querySelectorAll(".btn--mode");
   let pendingMode = 1;
   modeButtons.forEach((btn) => {
@@ -663,22 +687,18 @@ document.getElementById("play-btn").addEventListener("click", () => {
 
   gameMode = pendingMode;
   paddle2.enabled = gameMode === 2;
-  placePaddles(); // center paddles in halves before showing rules
+  placePaddles();
 
-  // Hide any leftover Game Over overlay before showing rules
   const over = document.getElementById("gameover-overlay");
   if (over) over.style.display = "none";
 
-  // Update rules text according to mode
   document.getElementById("rules-1p").style.display = gameMode === 1 ? "block" : "none";
   document.getElementById("rules-2p").style.display = gameMode === 2 ? "block" : "none";
 
-  // Hide start, show rules
   document.getElementById("start-screen").style.display = "none";
   document.getElementById("rules-container").style.display = "flex";
 });
 
-// Mode toggle on the start screen
 document.querySelectorAll(".btn--mode").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".btn--mode").forEach((b) => b.classList.remove("is-selected"));
@@ -686,7 +706,6 @@ document.querySelectorAll(".btn--mode").forEach((btn) => {
   });
 });
 
-// Rules "Back"
 document.getElementById("rules-back")?.addEventListener("click", () => {
   const rulesEl = document.getElementById("rules-container");
   const startScreenEl = document.getElementById("start-screen");
@@ -697,7 +716,7 @@ document.getElementById("rules-back")?.addEventListener("click", () => {
 // Game Over overlay buttons
 document.getElementById("play-again-btn").addEventListener("click", () => {
   document.getElementById("gameover-overlay").style.display = "none";
-  fullReset();  // fresh random level, reset lives/score
+  fullReset();
   pauseGame();
   update();
 });
